@@ -11,6 +11,21 @@ Defaults follow what commercial missions use:
   orbit: camera locked on the center, 1.5-3 m/s, a photo every ~2 s, gimbal tilted to the target.
 Camera FOV defaults are the ANAFI's (69 x 42.3 deg, read from its MP4 metadata).
 """
+# ============================================================================================
+# PLAIN-WORDS SUMMARY
+#
+# A "plan" is a dict with a list of waypoints plus settings. Two planners make plans:
+#   lawnmower(area, height)    back-and-forth lines over a polygon, like mowing a lawn.
+#                              Line spacing comes from how wide the camera sees at that height.
+#   orbit(center, radius, h)   a circle around a point with the camera aimed at it.
+# Then:
+#   fly(sim, plan)             flies it in hackio_sim and scores it
+#   coverage(log, plan)        lawnmower score: % of the area seen by 1+ and 2+ photos
+#   orbit_quality(log, plan)   orbit score: how round the circle was and how well it aimed
+#   write_olympe_script(...)   writes a Python script that flies the same plan on a real ANAFI
+#
+# Coordinates: ENU meters from the scene origin. ll_to_enu / enu_to_ll convert to/from GPS.
+# ============================================================================================
 import math
 
 D2R = math.pi / 180
@@ -63,12 +78,16 @@ def lawnmower(polygon, height, side_overlap=0.75, front_overlap=0.8, angle_deg=N
     spacing: distance between lines (None = from camera footprint and side_overlap).
     Returns a plan dict with "waypoints" [(x, y, z)], "spacing_m", "photo_every_m", "photo_every_s",
     "angle_deg", "lines", "length_m", "est_time_s"."""
-    w, l = footprint(height, hfov, vfov)
+    w, l = footprint(height, hfov, vfov)          # how wide (w) and long (l) one photo is on the ground
+    # Line spacing: each photo strip overlaps the next by side_overlap (0.7 = 70%).
     spacing = spacing or w * (1 - side_overlap)
+    # No angle given: try every 5 degrees and keep the plan with the shortest flight.
     if angle_deg is None:
         best = min((lawnmower(polygon, height, side_overlap, front_overlap, a, spacing, speed, hfov, vfov, margin)
                     for a in range(0, 180, 5)), key=lambda p: (p["length_m"], p["lines"]))
         return best
+    # Work in a rotated frame where the lines are horizontal: u = along the line, v = across.
+    # Then each line is "v = constant", and we find where it crosses the polygon's edges.
     a = angle_deg * D2R
     d = (math.sin(a), math.cos(a))            # along-line unit vector (east, north)
     n = (math.cos(a), -math.sin(a))           # across-line unit vector
@@ -110,6 +129,8 @@ def orbit(center, radius, height, laps=1.0, speed=2.0, clockwise=True, start_bea
     center: (x, y) ENU. start_bearing_deg: where on the circle to start, seen from the center
     (None = 180, i.e. south of the center). target_height: height of the thing you look at.
     Each waypoint has a yaw facing the center. Returns a plan dict."""
+    # Points around the circle, each with a heading that faces the center.
+    # Gimbal tilt = angle down from the drone to the target: atan(height difference / radius).
     sb = 180.0 if start_bearing_deg is None else start_bearing_deg
     n = max(8, int(round(points_per_lap * laps)))
     sign = 1 if clockwise else -1
@@ -132,6 +153,8 @@ def orbit(center, radius, height, laps=1.0, speed=2.0, clockwise=True, start_bea
 def fly(sim, plan, check_obstacles=True):
     """Take off, fly to the first waypoint, fly the plan, land. Returns a result dict."""
     wps = plan["waypoints"]
+    # Before flying, check each straight leg against the occupancy grid and remember which
+    # legs would pass through something solid (reported, not avoided).
     blocked = []
     if check_obstacles and sim.occ:
         prev = (sim.p[0], sim.p[1], plan["height_m"])
@@ -159,6 +182,10 @@ def fly(sim, plan, check_obstacles=True):
 def coverage(log, plan, cell=0.5, hfov=ANAFI_HFOV, vfov=ANAFI_VFOV):
     """Fraction of the survey polygon seen by >= 1 and >= 2 simulated photos.
     Photos trigger every plan["photo_every_m"] of travel, nadir camera, footprint from height."""
+    # 1. Cover the polygon with 0.5 m ground cells.
+    # 2. Walk the flight log and "take a photo" every photo_every_m meters of travel.
+    # 3. For each photo, mark every cell inside its rotated ground rectangle as seen.
+    # 4. Report % of cells seen at least once and at least twice (overlap).
     poly = plan["polygon"]
     xs, ys = [p[0] for p in poly], [p[1] for p in poly]
     cells = [(x0 + cell / 2, y0 + cell / 2)
@@ -229,7 +256,13 @@ def write_olympe_script(plan, origin, path, takeoff_enu=(0.0, 0.0), max_alt_m=30
     origin: scene origin {"lat", "lon"} (scene_meta.json). takeoff_enu: where in the scene the drone
     will take off; moveTo altitude is above the takeoff point, so heights are relative to it.
     The script asks for confirmation, sets the gimbal, records video, and lands on Ctrl+C."""
+    # Safety first: refuse plans that go too high or too far from takeoff.
     check_limits(plan, max_alt_m, max_dist_m, takeoff_enu)
+    # Turn each ENU waypoint back into GPS, since the drone's moveTo command takes lat/lon.
+    # The template below is a complete Olympe program; {...} parts are filled in now and
+    # {{...}} become plain {...} in the written file.
+    # NOTE: this generated script is separate code from what the sim ran, so a mission tested
+    # in the sim is not byte-for-byte the code that flies. See the dynamics README.
     rows = []
     for i, (x, y, z) in enumerate(plan["waypoints"]):
         lat, lon = enu_to_ll(x, y, origin)

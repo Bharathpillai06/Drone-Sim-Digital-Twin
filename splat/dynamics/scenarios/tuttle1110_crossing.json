@@ -1,0 +1,56 @@
+{
+ "objects": [
+  {
+   "id": "deer1",
+   "kind": "deer",
+   "spawn": {
+    "t": 8.0,
+    "lat": 40.1906943,
+    "lon": -83.0543642
+   },
+   "motion": {
+    "type": "linear",
+    "speed": 1.2,
+    "heading_deg": 90
+   }
+  },
+  {
+   "id": "person1",
+   "kind": "person",
+   "spawn": {
+    "t": 0.0,
+    "lat": 40.1906493,
+    "lon": -83.054082
+   },
+   "motion": {
+    "type": "waypoints",
+    "speed": 1.0,
+    "points": [
+     {
+      "lat": 40.1906493,
+      "lon": -83.0542231
+     },
+     {
+      "lat": 40.1907302,
+      "lon": -83.0542231
+     }
+    ]
+   }
+  },
+  {
+   "id": "dog1",
+   "kind": "dog",
+   "spawn": {
+    "t": 15.0,
+    "lat": 40.1906134,
+    "lon": -83.0541761
+   },
+   "motion": {
+    "type": "linear",
+    "speed": 2.5,
+    "heading_deg": 10
+   },
+   "despawn_t": 45.0
+  }
+ ]
+}
