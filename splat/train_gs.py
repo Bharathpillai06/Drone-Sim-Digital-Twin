@@ -37,6 +37,8 @@ Runs at low resolution so it trains on a 2-core CPU.
 #   KMAX   blobs blended per pass       MAXN   max number of blobs
 #   DENSIFY_AT  steps to densify at     DEVICE "cpu" or "cuda" (default: cuda if available)
 #   RESUME=1    load out/ckpt.pt instead of starting fresh (splat/eval/splat_eval.py uses this)
+#   RASTER      "torch" (default, pure PyTorch) or "gsplat" (fused CUDA kernels, ~15x faster on GPU)
+#   SSIM_W      weight of the SSIM loss term, 0..1 (default 0 = plain L1)
 #
 # NOTE: splat/eval/splat_eval.py loads this file up to the "train" section line and hooks into
 # a few lines of render(). If you edit render(), keep these lines starting the same way:
@@ -274,6 +276,58 @@ def render(d, want_grad2d=False):
     img = out.view(nty, ntx, TILE, TILE, 3).permute(0, 2, 1, 3, 4).reshape(nty * TILE, ntx * TILE, 3)[:H, :W]
     return img, idx, mean2d, sel
 
+# ---------------------------------------------------------------- optional gsplat renderer
+# RASTER=gsplat swaps render() for gsplat's fused CUDA kernels (pip install gsplat). Same inputs
+# and outputs as render() above, so training, densify() and the sky model are unchanged. Only
+# the drawing is faster. The pure-PyTorch render() stays the default and is what splat_eval.py
+# times stage by stage.
+RASTER = os.environ.get("RASTER", "torch")
+if RASTER == "gsplat":
+    from gsplat import rasterization
+    render_torch = render
+
+    def render(d, want_grad2d=False):
+        W, H, f, cx, cy = d["W"], d["H"], d["f"], d["cx"], d["cy"]
+        vm = torch.eye(4, device=DEV); vm[:3, :3] = d["Rt"]; vm[:3, 3] = d["tt"]   # world -> camera
+        K = torch.tensor([[f, 0, cx], [0, f, cy], [0, 0, 1]], dtype=torch.float32, device=DEV)
+        rgb, alpha, meta = rasterization(
+            means, quats, torch.exp(log_s), torch.sigmoid(opac), torch.sigmoid(col),
+            vm[None], K[None], W, H, near_plane=0.3, packed=False)
+        m2d = meta["means2d"]                   # (1, N, 2) pixel centers
+        if want_grad2d:
+            m2d.retain_grad()                   # densify() reads this gradient
+        # sky, same model as render(): blend horizon -> zenith by how far up each ray points
+        py, px = torch.meshgrid(torch.arange(H, device=DEV), torch.arange(W, device=DEV), indexing="ij")
+        ray = torch.stack([(px + 0.5 - cx) / f, (py + 0.5 - cy) / f, torch.ones(H, W, device=DEV)], -1) @ d["Rt"]
+        up = (ray[..., 2] / ray.norm(dim=-1)).clamp(0, 1)[..., None]
+        bg = sky[0] * (1 - up) + sky[1] * up
+        img = rgb[0] + (1 - alpha[0]) * bg
+        rad = meta["radii"][0]
+        on = (rad > 0).all(-1) if rad.dim() == 2 else rad > 0
+        allid = torch.arange(len(means), device=DEV)
+        return (img, allid, m2d[0] if not want_grad2d else _Grad2D(m2d), on.nonzero().squeeze(1))
+
+    class _Grad2D:
+        """Lets the training loop read mean2d.grad as (N, 2) while gsplat keeps it as (1, N, 2)."""
+        def __init__(self, t): self.t = t
+        @property
+        def grad(self): return None if self.t.grad is None else self.t.grad[0]
+    print("renderer: gsplat", flush=True)
+
+# ---------------------------------------------------------------- optional SSIM loss
+# SSIM_W=0.2 trains on (1-w)*L1 + w*(1-SSIM), the standard 3DGS loss. Default 0 = plain L1.
+SSIM_W = float(os.environ.get("SSIM_W", 0))
+_g = torch.exp(-(torch.arange(11, device=DEV) - 5.0) ** 2 / (2 * 1.5 ** 2)); _g = _g / _g.sum()
+_win = (_g[:, None] * _g[None, :]).expand(3, 1, 11, 11).contiguous()
+def ssim(a, b):
+    """Mean SSIM of two H x W x 3 images in 0..1 (11x11 Gaussian window, sigma 1.5)."""
+    a = a.permute(2, 0, 1)[None]; b = b.permute(2, 0, 1)[None]
+    f = lambda x: torch.nn.functional.conv2d(x, _win, padding=5, groups=3)
+    ma, mb = f(a), f(b)
+    va, vb, cov = f(a * a) - ma ** 2, f(b * b) - mb ** 2, f(a * b) - ma * mb
+    c1, c2 = 0.01 ** 2, 0.03 ** 2
+    return (((2 * ma * mb + c1) * (2 * cov + c2)) / ((ma ** 2 + mb ** 2 + c1) * (va + vb + c2))).mean()
+
 # ---------------------------------------------------------------- train
 grad_acc = torch.zeros(len(means), device=DEV); grad_n = torch.zeros(len(means), device=DEV)
 t0 = time.time()
@@ -336,6 +390,8 @@ for it in range(1, ITERS + 1):
         order = np.random.permutation(len(imgs))   # reshuffle after each full pass
     img, idx, mean2d, sel = render(d, want_grad2d=True)
     loss = (img - d["img"]).abs().mean()           # L1 loss: mean absolute pixel difference
+    if SSIM_W > 0:                                 # optional: blend in structural similarity
+        loss = (1 - SSIM_W) * loss + SSIM_W * (1 - ssim(img, d["img"]))
     opt.zero_grad()
     loss.backward()                                # compute gradients for every parameter
     opt.step()                                     # nudge every parameter

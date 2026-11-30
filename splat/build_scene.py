@@ -29,8 +29,8 @@ Needs: pip install pycolmap torch numpy pillow scipy imageio-ffmpeg  (opencv-pyt
 # a run dies halfway you just run the same command again.
 #
 # The --stop-after align flag lets you split the job: do steps 1-3 on a CPU machine (COLMAP
-# likes many CPU cores), then run again on a GPU machine to train. That's what build_sfm.sh
-# and build_tuttle.sh do on the OSC cluster.
+# likes many CPU cores), then run again on a GPU machine to train. See scripts/osc/ for the OSC
+# cluster jobs and docs/BUILD_PIPELINE.md for the fast settings.
 # ============================================================================================
 import argparse, glob, json, math, os, shutil, subprocess, sys, time
 import numpy as np
@@ -161,7 +161,32 @@ def make_pairs(work, tele):
     log("image pairs:", len(pairs))
 
 
-def sfm(work, tele, width):
+def write_pose_priors(p, db_path, tele):
+    """Store each frame's GPS position (local ENU meters) in the COLMAP database as a pose prior.
+
+    The incremental mapper uses them when use_prior_position is on: they pull the solved camera
+    centers toward GPS, which helps registration and puts the model close to metric scale. The
+    global mapper in pycolmap 4.2.1 has no prior option, so for it the priors are only stored.
+    """
+    fr = tele["frames"]
+    db = p.Database.open(db_path) if hasattr(p.Database, "open") else p.Database(db_path)
+    n = 0
+    for img in db.read_all_images():
+        f = fr.get(img.name)
+        if not f:
+            continue
+        pr = p.PosePrior()
+        pr.corr_data_id = img.data_id
+        pr.position = np.array(f["enu"], dtype=float)
+        pr.position_covariance = np.diag([4.0, 4.0, 9.0])   # ~2 m horizontal, 3 m vertical GPS noise
+        pr.coordinate_system = p.PosePriorCoordinateSystem.CARTESIAN
+        db.write_pose_prior(pr); n += 1
+    db.close()
+    log(f"camera poses: wrote {n} GPS pose priors")
+    return n
+
+
+def sfm(work, tele, width, mapper="incremental", matcher="pairs", priors=False):
     """Run COLMAP (Structure from Motion) to solve every frame's camera pose.
 
     Result: work/colmap/sparse/0/ with cameras.bin (lens), images.bin (one pose per frame) and
@@ -187,14 +212,28 @@ def sfm(work, tele, width):
     log("camera poses: extracting features")
     p.extract_features(db, os.path.join(work, "images"), camera_mode=p.CameraMode.SINGLE,
                        reader_options=reader, extraction_options=ext, device=p.Device.auto)
-    log("camera poses: matching")
-    po = p.ImportedPairingOptions(); po.match_list_path = os.path.join(work, "pairs.txt")
-    p.match_image_pairs(db, pairing_options=po, device=p.Device.auto)
-    log("camera poses: solving")
+    npri = write_pose_priors(p, db, tele) if priors else 0
+    log(f"camera poses: matching ({matcher})")
+    if matcher == "sequential":
+        # video frames are in order: match each frame to its next 15, plus quadratic overlap
+        so = p.SequentialPairingOptions(); so.overlap = 15; so.quadratic_overlap = True
+        p.match_sequential(db, pairing_options=so, device=p.Device.auto)
+    else:
+        po = p.ImportedPairingOptions(); po.match_list_path = os.path.join(work, "pairs.txt")
+        p.match_image_pairs(db, pairing_options=po, device=p.Device.auto)
     out = os.path.join(work, "colmap", "sparse")
     os.makedirs(out, exist_ok=True)
-    opts = p.IncrementalPipelineOptions(); opts.mapper.init_min_tri_angle = 4.0   # forward flight: small baselines OK
-    recs = p.incremental_mapping(db, os.path.join(work, "images"), out, options=opts)
+    log(f"camera poses: solving ({mapper} mapper, priors={'on' if npri else 'off'})")
+    if mapper == "global":
+        # GLOMAP: rotation averaging + global positioning, then one bundle adjustment
+        gopts = p.GlobalPipelineOptions()
+        recs = p.global_mapping(db, os.path.join(work, "images"), out, options=gopts)
+    else:
+        opts = p.IncrementalPipelineOptions(); opts.mapper.init_min_tri_angle = 4.0   # forward flight: small baselines OK
+        if npri:
+            opts.use_prior_position = True
+            opts.use_robust_loss_on_prior_position = True
+        recs = p.incremental_mapping(db, os.path.join(work, "images"), out, options=opts)
     if not recs:
         sys.exit("COLMAP could not solve camera poses. Use slower, sharper, more textured footage.")
     # COLMAP can return several disconnected models; keep the one with the most frames.
@@ -291,7 +330,7 @@ def align_aruco(work, cams, rec, tag_size):
 
 
 # ------------------------------------------------------------------ 4. train + export
-def train(work, iters):
+def train(work, iters, raster="torch", ssim_w=0.0):
     """Train the splat by running train_gs.py inside work/. Settings are passed as env variables:
     ITERS  = training steps
     KMAX   = how many blobs each screen tile blends per pass (speed knob)
@@ -299,9 +338,9 @@ def train(work, iters):
     DENSIFY_AT = steps at which blobs are split/cloned (15%, 35% and 55% of training)."""
     if os.path.exists(os.path.join(work, "out", "scene.splat")):
         log("splat: cached"); return
-    env = dict(os.environ, ITERS=str(iters), KMAX="128", MAXN="90000",
+    env = dict(os.environ, ITERS=str(iters), KMAX="128", MAXN="90000", RASTER=raster, SSIM_W=str(ssim_w),
                DENSIFY_AT=",".join(str(int(iters * f)) for f in (0.15, 0.35, 0.55)))
-    log(f"splat: training {iters} steps (CPU: about 1.5 s per step; much faster on CUDA)")
+    log(f"splat: training {iters} steps with the {raster} rasterizer (CPU: about 1.5 s per step; much faster on CUDA)")
     subprocess.run([sys.executable, os.path.join(HERE, "train_gs.py")], cwd=work, env=env, check=True)
 
 
@@ -350,6 +389,14 @@ def main():
     ap.add_argument("--width", type=int, default=1280)
     ap.add_argument("--iters", type=int, default=1200)
     ap.add_argument("--stop-after", choices=["align"], help="stop after camera poses + alignment (run SfM on CPU, train later on GPU)")
+    ap.add_argument("--mapper", choices=["incremental", "global"], default="incremental",
+                    help="COLMAP mapper: incremental (default) or global (GLOMAP, faster)")
+    ap.add_argument("--matcher", choices=["pairs", "sequential"], default="pairs",
+                    help="pairs = GPS/temporal pair list (default); sequential = COLMAP sequential matcher")
+    ap.add_argument("--raster", choices=["torch", "gsplat"], default="torch",
+                    help="training rasterizer: torch (default, runs anywhere) or gsplat (CUDA, ~15x faster)")
+    ap.add_argument("--ssim-weight", type=float, default=0.0, help="weight of an SSIM loss term (0 = L1 only)")
+    ap.add_argument("--pose-priors", action="store_true", help="feed per-frame GPS to COLMAP as pose priors")
     ap.add_argument("--tag-size", type=float, help="edge of the printed ArUco tag in meters, e.g. 0.18")
     a = ap.parse_args()
     # Default scene name: first video's file name, lowercase, spaces -> dashes.
@@ -362,11 +409,11 @@ def main():
     extract(videos, work, a.fps, a.width)
     tele = frame_telemetry(videos, work, a.fps)
     make_pairs(work, tele)
-    sfm(work, tele, a.width)
+    sfm(work, tele, a.width, a.mapper, a.matcher, a.pose_priors)
     al, cams = align(work, tele, a.tag_size, a.name)
     if a.stop_after == "align":
         log("stopping after align (--stop-after align)"); return
-    train(work, a.iters)
+    train(work, a.iters, a.raster, a.ssim_weight)
     export(work, scene_dir, tele, al, cams)
 
 

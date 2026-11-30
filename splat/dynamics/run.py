@@ -65,6 +65,13 @@ def parse(argv=None):
     g.add_argument("--no-occlusion", action="store_true", help="ignore the occupancy grid for line of sight")
     g.add_argument("--out", default="runs/latest")
     g.add_argument("--no-plot", action="store_true")
+    g = ap.add_argument_group("rendering (optional, uses the splat + GPU)")
+    g.add_argument("--render", action="store_true",
+                   help="render the drone camera view of the splat at each camera frame, objects inserted as Gaussians")
+    g.add_argument("--render-work", help="scene work folder with out/ckpt.pt (default: scenes/<scene>/work)")
+    g.add_argument("--render-every", type=int, default=1, help="render every Nth camera frame")
+    g.add_argument("--device", help="cuda or cpu for rendering (default: cuda if available)")
+    g.add_argument("--no-video", action="store_true", help="keep frames, skip making mp4")
     return ap.parse_args(argv)
 
 
@@ -125,6 +132,16 @@ def run(a):
     occ = None if a.no_occlusion else sim.occ
     pitch = plan["gimbal_pitch_deg"]
     every = max(1, int(round(1.0 / (a.fps * sim.dt))))
+    rcam, t_render, n_render = None, 0.0, 0
+    if a.render:
+        from render_cam import SplatCamera
+        from PIL import Image
+        work = a.render_work or os.path.join(os.path.dirname(os.path.dirname(HERE)), "scenes", a.scene, "work")
+        t0 = time.perf_counter()
+        rcam = SplatCamera(work, device=a.device, yaw_offset_deg=a.cam_yaw_offset)
+        T["load_renderer_s"] = time.perf_counter() - t0
+        os.makedirs(os.path.join(a.out, "frames"), exist_ok=True)
+    frame_i = 0
     det_rows, traj_rows = [], []
     t_phys = t_cam = 0.0
     for k, r in enumerate(sim.log):
@@ -142,7 +159,25 @@ def run(a):
                              "obj_x": round(o["x"], 3), "obj_y": round(o["y"], 3), **d})
             traj_rows.append((tt, oid, round(o["x"], 3), round(o["y"], 3), round(o["z"], 3)))
         t_cam += time.perf_counter() - t0
+        if rcam is not None and frame_i % a.render_every == 0:
+            img, dt = rcam.render((x, y, z), yaw, pitch, list(poses.values()))
+            t_render += dt; n_render += 1
+            Image.fromarray(img).save(os.path.join(a.out, "frames", f"f_{n_render:05d}.jpg"), quality=90)
+        frame_i += 1
     T["physics_s"], T["detection_s"] = t_phys, t_cam
+    if rcam is not None:
+        T["render_s"] = t_render
+        T["render_frames"] = n_render
+        T["render_per_frame_s"] = t_render / max(1, n_render)
+        if not a.no_video:
+            import shutil, subprocess
+            ff = shutil.which("ffmpeg")
+            if ff:
+                t0 = time.perf_counter()
+                subprocess.run([ff, "-v", "error", "-y", "-framerate", str(a.fps / a.render_every),
+                                "-i", os.path.join(a.out, "frames", "f_%05d.jpg"), "-c:v", "libx264",
+                                "-pix_fmt", "yuv420p", os.path.join(a.out, "camera.mp4")], check=False)
+                T["video_s"] = time.perf_counter() - t0
 
     t = time.perf_counter()
     os.makedirs(a.out, exist_ok=True)
@@ -179,8 +214,10 @@ def run(a):
     if not a.no_plot:
         _plot(a.out, sim, plan, det_rows, objects)
     T["write_outputs_s"] = time.perf_counter() - t
-    T["total_s"] = sum(T.values())
+    T["total_s"] = sum(v for k, v in T.items() if k.endswith("_s") and k != "render_per_frame_s")
     summary["timing_s"] = {k: round(v, 4) for k, v in T.items()}
+    summary["render"] = ({"device": str(rcam.dev), "size": [rcam.W, rcam.H], "frames": n_render}
+                         if rcam is not None else None)
     summary["realtime_factor"] = round(sim.t / max(T["total_s"], 1e-9), 1)
     json.dump(summary, open(os.path.join(a.out, "summary.json"), "w"), indent=1)
     return summary
