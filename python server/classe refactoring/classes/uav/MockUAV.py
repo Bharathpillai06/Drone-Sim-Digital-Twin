@@ -8,6 +8,14 @@ URIs:
 Telemetry is produced at LOG_HZ like the Crazyflie position log (100 ms).
 Each sample stores sample_t (unix time) so latency can be measured end to end.
 """
+# ============================================================================================
+# PLAIN-WORDS SUMMARY
+# A fake drone with the same methods as the real Crazyflie class (connect, take_off, go_to,
+# land...), so the Flask server and Godot client can be tested on a laptop with no hardware.
+# It runs a background thread that updates its position 10 times a second, moving in a
+# straight line toward its target at SPEED m/s (or flying a fixed circle for benchmarks).
+# drones_collection.py picks this class when a drone's URL starts with "mock://".
+# ============================================================================================
 import math
 import random
 import threading
@@ -18,6 +26,7 @@ from pymitter import EventEmitter
 from classes.uav.UAVEvents import UAVEvents
 from classes.uav import mock_patterns
 
+# How close counts as "arrived" on each axis (meters). Same values as the real UAV class.
 X_THRESHOLD = 0.07
 Y_THRESHOLD = 0.07
 Z_THRESHOLD = 0.14
@@ -57,6 +66,8 @@ class MockUAV:
         threading.Thread(target=self._connect_async, daemon=True).start()
 
     def _connect_async(self):
+        # Pretend to connect, then fire the same events the real drone fires, in the same
+        # order: CONNECTED -> POSITION_READY -> CONTROLLER_READY. The server waits on these.
         time.sleep(0.05 + random.random() * 0.1)   # link setup; random phase vs sender
         self.connected = True
         self.events.emit(UAVEvents.CONNECTED, self)
@@ -76,6 +87,8 @@ class MockUAV:
 
     # --- telemetry loop --------------------------------------------------
     def _log_loop(self):
+        # Background thread: every 0.1 s, update position and timestamp it (sample_t).
+        # nxt keeps a steady 10 Hz even if a step runs a little late.
         period = 1.0 / self.LOG_HZ
         nxt = time.perf_counter()
         last = time.time()
@@ -98,6 +111,7 @@ class MockUAV:
             time.sleep(max(0.0, nxt - time.perf_counter()))
 
     def _step_toward_target(self, dt):
+        # Move up to SPEED*dt meters straight toward the target; snap to it when close.
         tx, ty, tz = self._target
         dx, dy, dz = tx - self.x, ty - self.y, tz - self.z
         dist = math.sqrt(dx * dx + dy * dy + dz * dz)
@@ -108,6 +122,8 @@ class MockUAV:
         return self.x + dx * k, self.y + dy * k, self.z + dz * k
 
     def _fly_to(self, x, y, z):
+        # Set the target, then block until arrived (True) or MOVE_TIMEOUT passes (False).
+        # The log thread does the actual moving.
         self._target = (x, y, z)
         deadline = time.time() + self.MOVE_TIMEOUT
         while time.time() < deadline:

@@ -2,7 +2,7 @@
 REM One-time setup for Twinflie on Windows (sim-bench branch).
 REM Creates .venv with the server deps, downloads Godot 3.5.3 into tools\godot,
 REM then runs a 10 s smoke benchmark with mock drones.
-cd /d "%~dp0"
+cd /d "%~dp0..\.."
 
 set PY=python
 where py >nul 2>nul && set PY=py -3

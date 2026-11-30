@@ -22,7 +22,7 @@ Thanks to this software, it is possible to simulate the behavior of a swarm of U
 ## Architecture
 
 <p align="center">
-  <img alt="Twinflie Architecture" src="./readme/twinflie_arch.svg">
+  <img alt="Twinflie Architecture" src="./images/twinflie_arch.svg">
 </p>
 
 Twinflie Architecture is composed by 2 main component a backend service and a client. The latter is built in Python and the former is built in Godot.
@@ -34,7 +34,7 @@ The Backend also use a radio link to communicate with drones to command their mo
 ## Backend Components
 
 <p align="center">
-  <img alt="Twinflie Backend Components" src="./readme/twinflie_be_components.svg">
+  <img alt="Twinflie Backend Components" src="./images/twinflie_be_components.svg">
 </p>
 
 The Backend Service manages the UAVs connected and provide a series of API.
@@ -51,7 +51,7 @@ In order to use your favorite UAV system, you just have to implement the interfa
 ## Client
 
 <p align="center">
-  <img alt="Twinflie Client" src="./readme/twinflie_client.png">
+  <img alt="Twinflie Client" src="./images/twinflie_client.png">
 </p>
 
 The Twinflie Client is a Graphical Desktop and Mobile Application that uses Twinflie service API to implements these functionalities:
@@ -64,7 +64,7 @@ The Twinflie Client is a Graphical Desktop and Mobile Application that uses Twin
 * Monitor the missions for each UAV connected
 
 <p align="center">
-  <img alt="Godot Logo" src="./readme/logo_large_color_light.svg">
+  <img alt="Godot Logo" src="./images/logo_large_color_light.svg">
 </p>
 
 The client was developed using the Godot Game Engine. Godot is an open-source and free game engine.
@@ -77,7 +77,7 @@ In Godot it was realized a digital environment where the drones behaviour can be
 ### Twinflie Nodes
 
 <p align="center">
-  <img alt="Godot Logo" src="./readme/twinflie_node.PNG">
+  <img alt="Godot Logo" src="./images/twinflie_node.PNG">
 </p>
 
 * **TouchObject**: is a scene designed to manage user

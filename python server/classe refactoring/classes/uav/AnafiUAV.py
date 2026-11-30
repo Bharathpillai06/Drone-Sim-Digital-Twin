@@ -11,6 +11,22 @@ Without a GPS fix (indoors) go_to falls back to relative moveBy, which drifts.
 Safety: targets outside MAX_RADIUS_M from origin or above MAX_ALT_M are refused.
 Requires Linux and Python <= 3.12 (Olympe breaks on 3.13).
 """
+# ============================================================================================
+# PLAIN-WORDS SUMMARY
+# Lets the Twinflie server fly a real Parrot ANAFI, using Parrot's Python SDK (Olympe).
+# It has the same methods as the Crazyflie class (connect, take_off, go_to, land, spinning),
+# so the server doesn't care which drone it's talking to. drones_collection.py picks this
+# class when a drone's URL starts with "anafi://".
+#
+# Two halves:
+#   _Listener  - Olympe calls its methods whenever the drone reports something (GPS, speed,
+#                altitude, heading, battery, flying state). They update this object's x, y, z.
+#   AnafiUAV   - the commands. They block until the drone finishes (or times out).
+#
+# Position trick: GPS arrives slowly (~1 Hz), speed arrives faster. Between GPS fixes we
+# "dead-reckon": position += velocity * time since last update. That gives the Godot ghost
+# smoother motion. Each GPS fix snaps the position back to the truth.
+# ============================================================================================
 import math
 import os
 import threading
@@ -81,7 +97,7 @@ class AnafiUAV:
 
     def __init__(self, uri) -> None:
         self.uri = uri
-        self.ip = uri.split("://", 1)[-1]
+        self.ip = uri.split("://", 1)[-1]        # "anafi://192.168.42.1" -> "192.168.42.1"
         self.events = EventEmitter()
         self.drone = olympe.Drone(self.ip)
         self.listener = None
@@ -169,6 +185,9 @@ class AnafiUAV:
             self.sample_t = self._last_dr
 
     def _on_speed(self, vn, ve, vd):
+        # Dead reckoning: move the position by the PREVIOUS velocity for the time since the last
+        # update (capped at 0.5 s so a long gap can't throw it far), then store the new
+        # velocity. The drone reports north/east/down; we keep east/north/up.
         self.counts["speed"] += 1
         now = time.time()
         with self._lock:
@@ -195,6 +214,8 @@ class AnafiUAV:
 
     # --- commands (blocking, like UAV_ciccio) -----------------------------
     def take_off(self, my_height):
+        # The ANAFI takes off to its own default hover height (~1 m), then we adjust to
+        # my_height with a vertical moveBy (down is positive in moveBy, hence -dz).
         self.starting_z = self.z
         ok = self.drone(
             TakeOff()
@@ -214,6 +235,9 @@ class AnafiUAV:
         ).wait()
 
     def go_to(self, x, y, z=0):
+        # Geofence: refuse targets more than MAX_RADIUS_M from origin, above MAX_ALT_M, or
+        # below 0.5 m. With GPS: convert to lat/lon and use moveTo (absolute, accurate).
+        # Without GPS (indoors): use moveBy relative to where we think we are (drifts).
         x, y, z = float(x), float(y), float(z)
         if math.hypot(x, y) > self.MAX_RADIUS_M or z > self.MAX_ALT_M or z < 0.5:
             print(f"ANAFI refusing go_to({x:.1f},{y:.1f},{z:.1f}): outside geofence")

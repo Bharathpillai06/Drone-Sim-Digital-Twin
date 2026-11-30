@@ -8,6 +8,7 @@ build/
 dist/
 *.spec
 scenes/*/work/
+scenes/*/work
 
 # scripted sim output
 *_log.csv

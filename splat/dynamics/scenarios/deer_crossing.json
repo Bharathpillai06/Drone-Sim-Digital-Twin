@@ -1,0 +1,10 @@
+{
+  "objects": [
+    {"id": "deer1", "kind": "deer", "spawn": {"t": 10.0, "pos": [-8, 9]},
+     "motion": {"type": "linear", "speed": 1.2, "heading_deg": 90}},
+    {"id": "person1", "kind": "person", "spawn": {"t": 0.0, "pos": [12, 2]},
+     "motion": {"type": "waypoints", "speed": 1.0, "points": [[12, 16], [0, 16]]}},
+    {"id": "dog1", "kind": "dog", "spawn": {"t": 20.0, "pos": [3, -6]},
+     "motion": {"type": "linear", "speed": 2.5, "heading_deg": 0}, "despawn_t": 40.0}
+  ]
+}
