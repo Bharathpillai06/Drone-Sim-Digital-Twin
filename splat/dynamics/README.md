@@ -48,6 +48,11 @@ was missed) and the time each stage took. A run takes about half a second.
 | objects | `--scenario file.json` | which objects move where (default: one deer) |
 | | `--ignore-below` | occupied cells below this height (0.5 m) are lawn noise, not walls |
 | | `--no-occlusion` | ignore the scene geometry for line of sight |
+| rendering | `--render` | render the drone camera view from the splat at each camera frame |
+| | `--render-work` | scene work folder with `out/ckpt.pt` (default `scenes/<scene>/work`) |
+| | `--render-every N` | render every Nth camera frame |
+| | `--device cuda\|cpu` | where to render (default cuda if available) |
+| | `--no-video` | keep the frames, skip `camera.mp4` |
 
 ## Scenario file
 
@@ -99,6 +104,17 @@ neural network would have fired. Missed frames are labeled with the reason:
 | `trajectory.csv` | object positions over time (feed this to the renderer later) |
 | `drone_log.csv` | the drone's full 100 Hz log |
 | `topdown.png` | map: obstacles, drone path, object paths, orange = detected |
+| `frames/`, `camera.mp4` | with `--render`: the drone camera view, objects drawn in as colored blobs |
+
+## Rendering (`render_cam.py`)
+
+`--render` loads the trained splat (`out/ckpt.pt`) through `train_gs.py`, adds each moving
+object as a small stack of colored Gaussians, renders the drone camera view, then removes them.
+Detection still uses the geometric model in `camera.py`; rendering only produces the images.
+
+Cost on a V100 (orbit at 12 m, 537 frames): 10.6 s to load the splat, 0.025 s per frame,
+26 s total vs 1.7 s without rendering. On CPU it is about 3.9 s per frame. See
+`docs/RESULTS_2026-11-29.md`.
 
 ## Limits
 

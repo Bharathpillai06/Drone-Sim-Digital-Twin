@@ -18,7 +18,7 @@ Demo scene: Tuttle Park, Columbus OH, rebuilt from two 1 min ANAFI flights on 24
 
 | Part | What you get |
 |---|---|
-| Video to 3D world | `splat/build_scene.py`: frames, camera poses (COLMAP), Gaussian splat training on CPU. Works for any location. |
+| Video to 3D world | `splat/build_scene.py`: frames, camera poses (COLMAP), Gaussian splat training. Works for any location. About 4 minutes on one GPU, or hours on CPU. |
 | Real-world scale | ANAFI GPS read straight from the MP4 metadata (camera path fits GPS to 0.67 m median at Tuttle Park), or a printed ArUco tag(Measured image for depth estimation) for any other camera. |
 | Drone model | Position + roll, pitch, yaw. Tilt-driven acceleration, first-order attitude and climb response, drag, 25° tilt and speed limits. |
 | Control | Velocity mode (x/y/z velocity + yaw rate), attitude mode (roll, pitch, yaw rate, climb; same inputs as ANAFI manual control), and an autopilot that flies the recorded GPS track and reports tracking error. |
@@ -29,11 +29,14 @@ Demo scene: Tuttle Park, Columbus OH, rebuilt from two 1 min ANAFI flights on 24
 
 ## Quick start (Windows)
 
-1. Build a scene: drag your videos onto `build_scene.bat` (first run installs the tools, about 1 GB).
-2. Build the app: double-click `build_exe.bat`, then run `dist\Twinfield.exe`.
+1. Build a scene: drag your videos onto `scripts/windows/build_scene.bat` (first run installs the tools, about 1 GB).
+2. Build the app: double-click `scripts/windows/build_exe.bat`, then run `dist\Twinfield.exe`.
 3. Fly: `W/S` forward/back, `A/D` left/right, `R/F` climb/descend, `Q/E` yaw, `T` take off, `C` change camera.
 
 Linux/macOS: `python splat/build_scene.py video.mp4 --name my-field`, then `python splat/app/sim_launcher.py`.
+
+With an NVIDIA GPU, add `--matcher sequential --raster gsplat` for a build about 5x faster. See
+[docs/BUILD_PIPELINE.md](docs/BUILD_PIPELINE.md). OSC cluster: [docs/OSC_GPU.md](docs/OSC_GPU.md).
 
 ## Scripted simulations (test your control code)
 
@@ -55,7 +58,7 @@ sim.save_log("flight.csv")
 Other calls: `state()`, `hover()`, `fly_recorded_track()` (flies the real ANAFI GPS path and returns tracking error), `in_collision()`, `near_obstacle()`, `path_is_clear(a, b)`, `reset()`.
 
 - Examples: `splat/sim/examples/square_mission.py`, `replay_real_flight.py`, and `my_controller.py` (a template: fill in `control(state, t)`).
-- Watch a script live: open `Twinfield.exe`, then run `run_mission.bat` (or add `--viz http://127.0.0.1:8800` to any example). The page switches to SCRIPT mode and follows the scripted drone.
+- Watch a script live: open `Twinfield.exe`, then run `scripts/windows/run_mission.bat` (or add `--viz http://127.0.0.1:8800` to any example). The page switches to SCRIPT mode and follows the scripted drone.
 - Real-world missions (`splat/sim/missions.py`), with the settings commercial missions use:
   - Lawnmower grid for mapping or a search-and-rescue sweep: `lawnmower(polygon, height, side_overlap=0.75)` picks line spacing from the ANAFI camera footprint and the line angle that gives the shortest path, then `fly()` scores photo coverage and overlap. `python splat/sim/examples/lawnmower_mission.py`
   - Orbit a point of interest with the camera locked on it: `orbit(center, radius, height)`, scored on radius and aim error. `python splat/sim/examples/orbit_mission.py`
@@ -73,7 +76,7 @@ The Tuttle Park scene is a proof of concept. Most of its blur came from the foot
 - **Camera angle.** The footage was not shot for reconstruction. In the main clip the camera faced north-northwest in about 95% of frames while the drone flew forward, with the gimbal between 0° and -21°. There was no orbit around the area. The splat only looks right from roughly the directions the drone actually looked, and it smears when you turn around.
 - **Wind.** Wind pushed the drone off its line and made the footage less steady, and gusts show up in the GPS track. The sim has no wind model, so the autopilot's tracking error compares a calm simulated drone against a real one that was being blown around.
 - **Time.** This was built in 24hrs. I got one short session at the field (about 3 minutes of video, flown near sunset), so the light was low, shadows moved, and auto exposure changed from 2.7 to 8 ms during the flight. A person also walks through one clip. I didn't get an ArUco tag into the shot, so scale comes from GPS alone (consumer GPS wanders 1 to 2 m).
-- **No NVIDIA GPU.** I had no CUDA GPU, so everything ran on CPU: about 35 minutes to solve camera poses for 165 frames and about 25 minutes to train the splat at 320x180. Each attempt took about an hour, so I couldn't retest with different settings or a new capture. The low training resolution is the main reason the scene is blurry. With a CUDA GPU, nerfstudio or FiGS would train a sharper splat in minutes.
+- **No NVIDIA GPU at the hackathon.** Everything ran on CPU: about 35 minutes to solve camera poses for 165 frames and about 25 minutes to train at 320x180, so I couldn't iterate. Since then the pipeline runs on GPU: 3:51 for 275 frames on one V100 (`docs/RESULTS_2026-11-29.md`).
 - **Scene content.** An open lawn is hard to reconstruct: the grass looks the same everywhere and the tree line is too far away to give much depth. Most of the detail sits along the path the drone actually flew.
 - **Sim model.** The drone model is intentionally simple. It has no thrust, body-rate or motor model and no wind. Collision checking only warns when the drone gets close to something; the drone doesn't physically stop or bounce. Splat-Nav-style ellipsoid collision and corridor planning are not built yet.
 - **Telemetry support.** Automatic GPS scaling only works with ANAFI videos (Parrot video metadata). Other cameras need the ArUco tag, or the scene uses approximate units.
@@ -81,16 +84,31 @@ The Tuttle Park scene is a proof of concept. Most of its blur came from the foot
 ## Next steps
 
 - Re-fly Tuttle Park on a calm day: a full orbit at about 2 m and 4 m with the camera on the center, plus an ArUco tag.
-- Train on a CUDA GPU at full resolution.
+- Train at full resolution now that GPU training takes under a minute.
+- Learning-rate decay so longer training helps (10k iterations currently does worse than 4k).
 - Add wind and a thrust plus body-rate drone model, then compare sim and real tracks again.
 - Mission editor with Splat-Nav-style safe corridors.
 
 ## Layout
 
-- `splat/`: scene builder (`build_scene.py`, `mp4meta.py`, `train_gs.py`), sim page (`site/`), desktop launcher (`app/`), scripted sim API (`sim/`)
-- `scenes/`: built scenes (Tuttle Park included)
-- `bench/`: ANAFI telemetry extractor, ANAFI ground check, digital-twin latency benchmark
-- `python server/`, `godot client/`: the Twinflie orchestrator this project extends, with `MockUAV` and `AnafiUAV` added
+```
+splat/            video -> scene pipeline, splat trainer, flight sim, missions, dynamics, eval
+  build_scene.py    one-command scene builder
+  train_gs.py       Gaussian splat trainer (torch or gsplat)
+  sim/              headless Python drone sim, mission planners, examples, tests
+  dynamics/         moving objects (MuJoCo), camera detection, optional rendering
+  eval/             PSNR, SSIM and render timing
+  app/, site/       offline desktop app and the web sim page
+scenes/           built scenes (Tuttle Park included)
+scripts/          launchers: windows/, linux/, osc/ (cluster jobs and benchmarks)
+docs/             code guide, build pipeline, OSC guide, results, figures
+bench/            ANAFI telemetry tools and the digital-twin latency benchmark
+python server/    Twinflie mission-control server, with MockUAV and AnafiUAV added
+godot client/     Twinflie Godot client
+```
+
+Start with [docs/CODE_GUIDE.md](docs/CODE_GUIDE.md) for what each file does, or
+[docs/README.md](docs/README.md) for all the docs.
 
 ## Built on
 

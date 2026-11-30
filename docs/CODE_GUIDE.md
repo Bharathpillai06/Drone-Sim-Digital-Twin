@@ -68,7 +68,9 @@ Turns a video into a scene you can fly in.
   `train` (runs `train_gs.py`) -> `export` (copy files for the app).
 - Every step skips itself if its output exists, so a crashed run resumes.
 - `--stop-after align`: do the CPU-heavy part, stop before training (used on the cluster).
-- Run: `python splat/build_scene.py clip.mp4 --name my-field` (or drag onto `build_scene.bat`).
+- Speed options: `--matcher sequential`, `--mapper global`, `--raster gsplat`. All flags and
+  recommended settings: `BUILD_PIPELINE.md`.
+- Run: `python splat/build_scene.py clip.mp4 --name my-field` (or drag onto `scripts/windows/build_scene.bat`).
 
 ### `splat/mp4meta.py`
 Reads the hidden telemetry track inside an ANAFI MP4, with no ffmpeg.
@@ -86,18 +88,23 @@ Fits the Gaussian splat to the frames. The math-heavy file.
   is about 95% of the time.
 - Training loop: render a frame, compare to the real one, nudge every blob, repeat. Every so
   often `densify()` splits blobs where it's still wrong and deletes see-through ones.
-- Settings via environment variables: `ITERS`, `DOWN`, `KMAX`, `MAXN`, `DENSIFY_AT`, `DEVICE`, `RESUME`.
+- Settings via environment variables: `ITERS`, `DOWN`, `KMAX`, `MAXN`, `DENSIFY_AT`, `DEVICE`, `RESUME`,
+  `RASTER`, `SSIM_W`.
+- `RASTER=gsplat` swaps `render()` for gsplat's CUDA kernels (about 15x faster). The training
+  loop, `densify()` and the sky model stay the same. The torch `render()` stays the default and
+  is the one `splat_eval.py` times stage by stage.
+- `SSIM_W=0.2` adds an SSIM term to the loss. In testing it raised SSIM and lowered PSNR.
 - Runs on CUDA if available, else CPU.
 - Simplifications vs the real 3DGS method: one color per blob (no view-dependent color),
-  L1 loss only, 15,000 green "lawn" seed blobs at z = 0.
+  L1 loss by default, 15,000 green "lawn" seed blobs at z = 0.
 
 ### `splat/prep.py`, `splat/sfm.py`, `splat/make_track.py`  (legacy)
 The original hand-run scripts for the first `tuttle-park` scene. Video names are hardcoded.
 `build_scene.py` does all of this now. Kept as simpler examples of each step.
 
-### `build_sfm.sh`, `build_tuttle.sh`, `build_train_cpu.sh`  (cluster jobs)
-SLURM scripts for OSC. `build_sfm.sh`: 48 CPU cores, steps up to align.
-`build_tuttle.sh`: GPU node, full build (training). `build_train_cpu.sh`: training on CPU.
+### `scripts/osc/`  (cluster jobs)
+SLURM scripts for OSC. `setup_env.sh` builds the CUDA environment once, `build_gpu.sh` is the
+recommended build, `experiments/` holds the benchmark jobs. See `OSC_GPU.md`.
 
 ---
 
@@ -107,8 +114,8 @@ SLURM scripts for OSC. `build_sfm.sh`: 48 CPU cores, steps up to align.
 Small local web server for the sim page. Works offline.
 - Serves the page, the bundled three.js and splat viewer, and `scenes/<name>/` files.
 - `POST /api/pose` / `GET /api/pose`: a Python script sends drone poses here and the page shows them.
-- Run: `run_sim.bat` or `python splat/app/sim_launcher.py tuttle-park-1110`. Opens `http://127.0.0.1:8800/#<scene>`.
-- `build_exe.bat` packs it into `dist/Twinfield.exe` with PyInstaller.
+- Run: `scripts/windows/run_sim.bat` or `python splat/app/sim_launcher.py tuttle-park-1110`. Opens `http://127.0.0.1:8800/#<scene>`.
+- `scripts/windows/build_exe.bat` packs it into `dist/Twinfield.exe` with PyInstaller.
 
 ### `splat/app/web/index.html`  (and `splat/site/index.html`, same page for hosting)
 The sim page itself (JavaScript). Loads the splat, flies the drone model in the browser
@@ -150,6 +157,7 @@ See `splat/dynamics/README.md` for full usage.
 | `world.py` | MuJoCo physics: ground + low occupancy cubes as walls + one body per object |
 | `camera.py` | Could the drone camera see it? Field of view, range, pixel size, line of sight |
 | `run.py` | Command line: fly a mission, step MuJoCo alongside, check every camera frame, write results |
+| `render_cam.py` | Optional: renders the drone camera view from the splat with the objects added (`--render`) |
 | `scenarios/*.json` | Example scenarios (deer, person, dog) |
 | `tests/test_dynamics.py` | `pytest splat/dynamics/tests` |
 
@@ -210,7 +218,7 @@ N squared, positions sent as `str(dict)`, fixed 5 Hz sender, no connect timeout 
 | `anafi_check.py` | Connects to a real ANAFI, never flies, prints how often each telemetry event arrives |
 | `anafi_meta.py` | Older ffprobe-based version of `mp4meta.py` that writes a CSV |
 
-## Root scripts (Windows)
+## Launchers: `scripts/`
 
-`setup_windows.bat` (one-time install), `run_server.bat`, `open_godot.bat`, `run_sim.bat`,
-`build_scene.bat`, `build_exe.bat`, `run_bench.bat`, `run_mission.bat`. `setup_ubuntu.sh` for Linux.
+Windows `.bat` launchers in `scripts/windows/`, the Ubuntu setup in `scripts/linux/`, cluster
+jobs in `scripts/osc/`. Each one is listed in `scripts/README.md`.
