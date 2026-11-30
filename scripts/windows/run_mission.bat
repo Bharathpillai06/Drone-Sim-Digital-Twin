@@ -4,7 +4,7 @@ REM   run_mission.bat                         -> square mission, streamed to an 
 REM   run_mission.bat splat\sim\examples\replay_real_flight.py
 REM   run_mission.bat my_script.py --headless -> no window, just the report
 REM Open Twinfield.exe (or run_sim.bat) first to watch it fly.
-cd /d "%~dp0"
+cd /d "%~dp0..\.."
 set SCRIPT=%~1
 if "%SCRIPT%"=="" set SCRIPT=splat\sim\examples\square_mission.py
 if /i "%~2"=="--headless" (

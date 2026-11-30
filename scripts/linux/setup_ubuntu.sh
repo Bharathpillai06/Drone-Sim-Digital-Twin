@@ -3,7 +3,7 @@
 # Creates .venv (Python 3.10-3.12; Olympe breaks on 3.13) with Olympe + server deps,
 # then runs the mock-drone smoke test. Does not touch the drone.
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 
 PY=""
 for c in python3.12 python3.11 python3.10 python3; do

@@ -1,7 +1,7 @@
 @echo off
 REM Builds dist\Twinfield.exe: a standalone flight-sim viewer that runs offline.
 REM Copies every scene in scenes\ next to the exe so the Scene menu can find them.
-cd /d "%~dp0"
+cd /d "%~dp0..\.."
 set PY=python
 where py >nul 2>nul && set PY=py -3
 if not exist .venv-app (

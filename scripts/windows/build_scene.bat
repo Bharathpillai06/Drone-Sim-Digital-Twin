@@ -3,7 +3,7 @@ REM Build a flight-sim scene from video of any location.
 REM Drag one or more videos onto this file, or run:  build_scene.bat clip1.mp4 clip2.mp4 --name my-field
 REM First run installs the reconstruction tools into .venv-splat (about 1 GB, CPU only).
 REM The scene appears in scenes\<name>\ and in the Scene menu of Twinfield.exe.
-cd /d "%~dp0"
+cd /d "%~dp0..\.."
 if "%~1"=="" (
   echo Drag one or more videos onto build_scene.bat, or run: build_scene.bat video.mp4 --name my-field
   pause
