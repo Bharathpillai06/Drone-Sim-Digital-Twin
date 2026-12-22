@@ -1,3 +1,5 @@
+This is a test file exclusively for AI assistant to test and check back-- Xixian Wang
+
 # Phase 1 — simulation baseline and code audit
 
 Reference commit `abae74feea9d2f0ff5e37d332fa4c862e6d523f4`. Measurements were taken on Windows x64 (build 26200, Core i7-13700HX), CPython 3.11.15, CPU only. No production code was changed. Values below describe this checkout and fixture, including known defects. Use them to investigate drift, not as performance targets.
