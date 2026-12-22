@@ -33,7 +33,22 @@ Demo scene: Tuttle Park, Columbus OH, rebuilt from two 1 min ANAFI flights on 24
 2. Build the app: double-click `scripts/windows/build_exe.bat`, then run `dist\Twinfield.exe`.
 3. Fly: `W/S` forward/back, `A/D` left/right, `R/F` climb/descend, `Q/E` yaw, `T` take off, `C` change camera.
 
-Linux/macOS: `python splat/build_scene.py video.mp4 --name my-field`, then `python splat/app/sim_launcher.py`.
+## Quick start (Linux)
+
+Use Python 3.10 or 3.11 with venv support. From the repository root:
+
+```bash
+bash scripts/linux/setup.sh
+bash scripts/linux/run.sh square
+bash scripts/linux/run.sh dynamics --mission orbit --out runs/first-orbit
+bash scripts/linux/run.sh viewer --no-browser
+```
+
+Open the local URL printed by the viewer. The bundled scene works without training,
+drone hardware or CUDA. See the [Linux guide](docs/LINUX.md) for a minimal setup,
+mock telemetry, scene building and tests.
+
+On macOS with the build dependencies installed, use `python splat/build_scene.py video.mp4 --name my-field`, then `python splat/app/sim_launcher.py`.
 
 With an NVIDIA GPU, add `--matcher sequential --raster gsplat` for a build about 5x faster. See
 [docs/BUILD_PIPELINE.md](docs/BUILD_PIPELINE.md). OSC cluster: [docs/OSC_GPU.md](docs/OSC_GPU.md).

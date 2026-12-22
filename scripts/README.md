@@ -20,7 +20,9 @@ anywhere.
 
 | Script | What it does |
 |---|---|
-| `setup_ubuntu.sh` | One-time setup on the laptop that talks to the ANAFI: Olympe, server deps, smoke test |
+| `setup.sh` | Install selected [Linux profiles](../docs/LINUX.md) in a dedicated environment |
+| `run.sh` | Run missions, dynamics, the viewer, scene builds, mock telemetry or tests |
+| `setup_ubuntu.sh` | Separate ANAFI laptop setup with Olympe and a mock smoke test |
 
 ## osc/
 

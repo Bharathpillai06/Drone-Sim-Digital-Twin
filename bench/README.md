@@ -10,7 +10,7 @@ From the repo root:
 ```
 python bench/run_bench.py --n 1 5 10 20 40 --secs 15 --label baseline
 ```
-Each N starts a fresh server, connects N `mock://i-circle` drones over the real HTTP API, and runs `godot_emulator.py`, which reproduces what `TouchObject.gd` does with telemetry. Results are appended to `bench/results.csv` and the server log goes to `bench/server.log`.
+Each N starts a fresh server, connects N `mock://i-circle` drones over the real HTTP API, and runs `godot_emulator.py`, which reproduces what `TouchObject.gd` does with telemetry. Results are appended to `bench/results.csv` and the server log goes to `bench/server.log`. Use `--out runs/mock/results.csv` to keep local measurements out of the tracked CSV. The [Linux launcher](../docs/LINUX.md#mock-telemetry) selects this path by default.
 
 If the server fails with "Address family not supported", set `TWINFLIE_HTTP_HOST=127.0.0.1`.
 

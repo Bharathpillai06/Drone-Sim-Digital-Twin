@@ -6,7 +6,7 @@ Usage (from the repo root):
 
 For each N it starts a fresh server, connects N mock://i-circle drones over the
 real HTTP API, runs the emulator, and reads server-side tx bytes from /stats.
-Results are appended to bench/results.csv.
+Results are appended to bench/results.csv unless --out selects another CSV.
 """
 import argparse
 import csv
@@ -86,9 +86,12 @@ def main():
     ap.add_argument("--n", type=int, nargs="+", default=[1, 5, 10, 20])
     ap.add_argument("--secs", type=float, default=15)
     ap.add_argument("--label", default="baseline")
+    ap.add_argument("--out", default=os.path.join(HERE, "results.csv"),
+                    help="CSV file to append to (default: bench/results.csv)")
     a = ap.parse_args()
 
-    out = os.path.join(HERE, "results.csv")
+    out = os.path.abspath(a.out)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
     rows = []
     for n in a.n:
         print(f"[{a.label}] N={n} ...", flush=True)
@@ -98,7 +101,7 @@ def main():
                                 for k, v in r.items()), flush=True)
 
     keys = ["label", "drones"] + [k for k in rows[0] if k not in ("label", "drones")]
-    new = not os.path.exists(out)
+    new = not os.path.exists(out) or os.path.getsize(out) == 0
     with open(out, "a", newline="") as f:
         w = csv.DictWriter(f, fieldnames=keys)
         if new:

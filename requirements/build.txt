@@ -1,0 +1,8 @@
+numpy>=1.26,<3
+pycolmap>=4,<5
+torch>=2
+pillow
+scipy
+imageio-ffmpeg
+opencv-python-headless
+scikit-image
