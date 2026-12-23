@@ -1,0 +1,5 @@
+Flask>=3,<4
+gevent>=24.2
+pymitter>=1,<2
+cflib>=0.1.27,<0.2
+psutil>=5.9

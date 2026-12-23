@@ -17,7 +17,11 @@ if [ -z "$PY" ]; then
 fi
 echo "[1/3] using $($PY --version)"
 
-if [ ! -d .venv ]; then
+if [ ! -x .venv/bin/python ]; then
+  if [ -d .venv ]; then
+    echo "Existing .venv is not a Linux environment. Use a separate Linux checkout for Olympe." >&2
+    exit 1
+  fi
   "$PY" -m venv .venv || { echo "venv failed. Try: sudo apt install ${PY}-venv"; exit 1; }
 fi
 . .venv/bin/activate
@@ -31,7 +35,7 @@ if python -c "import olympe" >/dev/null 2>&1; then echo "      olympe import ok"
 else echo "      olympe import FAILED:"; python -c "import olympe" 2>&1 | grep -v INFO | tail -3; fi
 
 echo "[3/3] smoke test with mock drones"
-python bench/run_bench.py --n 1 3 --secs 5 --label smoke-ubuntu
+TWINFLIE_HTTP_HOST=127.0.0.1 python bench/run_bench.py --n 1 3 --secs 5 --label smoke-ubuntu --out runs/mock/results.csv
 
 cat <<'MSG'
 

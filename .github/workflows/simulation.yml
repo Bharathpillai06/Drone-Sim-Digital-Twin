@@ -1,0 +1,58 @@
+name: Simulation checks
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  simulation:
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            python: "3.10"
+          - os: ubuntu-24.04
+            python: "3.11"
+          - os: windows-latest
+            python: "3.11"
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: Twinfield checkout
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Check shell scripts and run a dependency-free mission
+        run: |
+          cd "Twinfield checkout"
+          for script in scripts/{linux,osc,osc/experiments}/*.sh; do
+            bash -n "$script"
+          done
+          PYTHON=python bash scripts/linux/setup.sh core
+          bash scripts/linux/run.sh square
+      - name: Install simulation and telemetry dependencies
+        run: bash "Twinfield checkout/scripts/linux/setup.sh" sim mock
+      - name: Run flight, viewer and dynamics tests
+        run: bash "Twinfield checkout/scripts/linux/run.sh" test -q -rxX
+      - name: Check CLI output and mock telemetry
+        run: |
+          cd "Twinfield checkout"
+          bash scripts/linux/run.sh dynamics --out "runs/ci test"
+          test -s "runs/ci test/topdown.png"
+          bash scripts/linux/run.sh mock --n 1 3 --secs 5 --label ci
+          python - <<'PY'
+          import csv
+          with open("runs/mock/results.csv", newline="") as stream:
+              rows = list(csv.DictReader(stream))
+          assert [int(row["drones"]) for row in rows] == [1, 3]
+          assert all(float(row["rate_per_drone_hz"]) > 0 for row in rows)
+          PY
+          git diff --exit-code -- bench/results.csv

@@ -2,6 +2,7 @@
 
 | Doc | Read it for |
 |---|---|
+| [LINUX.md](LINUX.md) | Ubuntu installation profiles, terminal commands and cross-platform checks |
 | [CODE_GUIDE.md](CODE_GUIDE.md) | A tour of every file: what it does, inputs, outputs, how the parts connect |
 | [BUILD_PIPELINE.md](BUILD_PIPELINE.md) | How video becomes a scene, every build option, recommended settings |
 | [OSC_GPU.md](OSC_GPU.md) | Running on the OSC cluster, environment setup, GPU problems and fixes |

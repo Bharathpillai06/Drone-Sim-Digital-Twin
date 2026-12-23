@@ -1,4 +1,8 @@
 .venv/
+.venv-linux/
+.venv-bash/
+/.pytest_cache/
+/runs/
 tools/
 __pycache__/
 bench/server.log
